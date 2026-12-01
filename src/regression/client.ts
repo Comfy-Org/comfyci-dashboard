@@ -23,6 +23,8 @@ export const REGRESSION_BASE =
     'https://raw.githubusercontent.com/Comfy-Org/comfyci-runpod-worker/results/regression'
 
 export const COMFY_REPO = 'https://github.com/Comfy-Org/ComfyUI'
+// The repository the worker image is built from: a run's `env.image_sha` is one of its commits.
+export const WORKER_REPO = 'https://github.com/Comfy-Org/comfyci-runpod-worker'
 
 // ── Path validation ──
 // Route params and published JSON both feed result paths. Each segment is checked

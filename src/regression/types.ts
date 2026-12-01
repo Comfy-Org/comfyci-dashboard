@@ -232,7 +232,11 @@ export interface RunEnv {
     torch?: string | null
     cuda?: string | null
     driver_version?: string | null
+    // The worker image's name in manifest/lanes.json ("cu132-t2150"), and the worker
+    // repository commit it was built from.
+    image?: string | null
     image_sha?: string | null
+    // Lines of ComfyUI's startup log; src/regression/runtime.ts reads them.
     runtime_backends?: string[] | Record<string, string | number | boolean> | string | null
 }
 
