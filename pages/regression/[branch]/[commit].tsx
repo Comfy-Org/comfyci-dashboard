@@ -30,6 +30,7 @@ import {
     useNoiseFloor,
     useRegressionSummary,
     useRunRecord,
+    WORKER_REPO,
 } from '../../../src/regression/client'
 import type { LaneRef } from '../../../src/regression/client'
 import { allResultsHref } from '../../../src/regression/branchParam'
@@ -42,6 +43,8 @@ import {
     shardsAround,
 } from '../../../src/regression/indexOrder'
 import { isLongCadenceLane, isRetiredLane, orderedLaneIds } from '../../../src/regression/lanes'
+import { hasRuntimeFacts, readGpu, readRuntime } from '../../../src/regression/runtime'
+import type { KernelBackend } from '../../../src/regression/runtime'
 import { heldBack, readSmoke } from '../../../src/regression/smoke'
 import type {
     CommitMeta,
@@ -90,9 +93,18 @@ function Figure({ src, caption }: { src: string; caption: string }) {
     )
 }
 
-function Stat({ label, value }: { label: string; value: React.ReactNode }) {
+function Stat({
+    label,
+    value,
+    title,
+}: {
+    label: string
+    value: React.ReactNode
+    /** Shown on hover: where the value comes from, or the detail it leaves out. */
+    title?: string
+}) {
     return (
-        <div className="min-w-0">
+        <div className="min-w-0" title={title}>
             <div className="text-[10px] uppercase tracking-wider text-ash-500 dark:text-smoke-800">
                 {label}
             </div>
@@ -106,13 +118,44 @@ function Stat({ label, value }: { label: string; value: React.ReactNode }) {
 const gb = (mb: number | null | undefined) =>
     mb == null ? null : `${(mb / 1024).toFixed(1)} GB`
 
-const formatBackends = (b: RunEnv['runtime_backends']) => {
-    if (!b) return null
-    if (typeof b === 'string') return b
-    if (Array.isArray(b)) return b.join(', ')
-    return Object.entries(b)
-        .map(([k, v]) => (v === true ? k : `${k}=${v}`))
-        .join(', ')
+const muted = 'text-ash-500 dark:text-smoke-800'
+const kernelOn =
+    'rounded border border-emerald-600/30 bg-emerald-500/10 px-1.5 leading-5 text-emerald-700 dark:border-emerald-400/30 dark:text-emerald-300'
+const kernelOff = `rounded border border-smoke-300 px-1.5 leading-5 dark:border-charcoal-400/60 ${muted}`
+
+/**
+ * comfy-kitchen's kernel backends as chips: green for those in use, grey for those that
+ * are there and disabled. One that cannot run on this machine (ROCm on an NVIDIA card)
+ * says nothing about the run, so it is named only on hover, with comfy-kitchen's reason.
+ */
+function KernelChips({ kernels }: { kernels: KernelBackend[] }) {
+    const shown = kernels.filter((k) => k.state !== 'unavailable')
+    return (
+        <span className="flex flex-wrap gap-1">
+            {shown.map((k) => (
+                <span key={k.name} className={k.state === 'on' ? kernelOn : kernelOff}>
+                    {k.name}
+                    {k.state === 'off' && ' off'}
+                </span>
+            ))}
+            {shown.length === 0 && <span className={muted}>none available</span>}
+        </span>
+    )
+}
+
+const kernelsTitle = (kernels: KernelBackend[]): string => {
+    const unavailable = kernels.filter((k) => k.state === 'unavailable')
+    const head = 'comfy-kitchen kernel backends, from the ComfyUI startup log'
+    if (unavailable.length === 0) return head
+    return `${head}. Not available on this machine: ${unavailable
+        .map((k) => (k.reason ? `${k.name} (${k.reason})` : k.name))
+        .join('; ')}`
+}
+
+/** One line of the stats panel; a line with nothing to show is left out. */
+function StatRow({ children }: { children: React.ReactNode }) {
+    if (React.Children.toArray(children).length === 0) return null
+    return <div className="flex flex-wrap gap-x-6 gap-y-2 py-2.5">{children}</div>
 }
 
 // How a workflow result reads on this page once the index entry's drift info is folded
@@ -223,7 +266,12 @@ function WorkflowCard({
     const comfyVersion = run?.comfy_version ?? result.comfy_version
     const torchVersion = run?.torch_version ?? result.torch_version ?? env?.torch
     const pythonVersion = run?.python_version ?? result.python_version ?? env?.python
-    const backends = formatBackends(env?.runtime_backends)
+    const runtime = readRuntime(env?.runtime_backends)
+    const gpu = readGpu(run?.gpu_name ?? result.gpu_name)
+    const memory = [gpu?.allocator, runtime?.aimdo ? 'comfy-aimdo' : null].filter(Boolean).join(' · ')
+    const builtFrom = env?.image_sha
+    const imageSha = isCommitSha(builtFrom) ? builtFrom : null
+    const image = typeof env?.image === 'string' && env.image !== '' ? env.image : null
 
     // A workflow the run's deadline did not reach was not tested: nothing failed, so its
     // card says so in its own words, not in the red box of a run that stopped.
@@ -263,9 +311,9 @@ function WorkflowCard({
                     <RegressionBadge state={state} />
                 </div>
                 <div className="text-xs text-ash-500 dark:text-smoke-800">
-                    {result.gpu_name && (
-                        <span>
-                            {result.gpu_name}
+                    {gpu && (
+                        <span title={gpu.raw}>
+                            {gpu.name}
                             {/* A smoke card has no golden and no previous run to name after it. */}
                             {(!smoke || result.golden_tag || result.previous_commit) && ' · '}
                         </span>
@@ -285,44 +333,101 @@ function WorkflowCard({
                 </div>
             </div>
 
-            <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2 rounded-lg bg-smoke-200/40 dark:bg-charcoal-700/40 px-4 py-2.5">
-                {exec != null && (
-                    <Stat
-                        label="Exec"
-                        value={
-                            <>
-                                {exec.toFixed(1)}s
-                                {execDeltaPct != null && (
-                                    <span
-                                        className={
-                                            execDeltaPct > 10
-                                                ? 'text-red-400'
-                                                : 'text-ash-500 dark:text-smoke-800'
-                                        }
-                                    >
-                                        {' '}
-                                        ({execDeltaPct >= 0 ? '+' : ''}
-                                        {execDeltaPct.toFixed(1)}% vs prev)
-                                    </span>
-                                )}
-                            </>
-                        }
-                    />
-                )}
-                {timings?.server_start_s != null && (
-                    <Stat label="Server start" value={`${timings.server_start_s.toFixed(1)}s`} />
-                )}
-                {timings?.checkout_s != null && timings.checkout_s > 0 && (
-                    <Stat label="Checkout" value={`${timings.checkout_s.toFixed(1)}s`} />
-                )}
-                {vramPeak != null && <Stat label="Peak VRAM" value={gb(vramPeak)} />}
-                {rssPeak != null && <Stat label="Peak RSS" value={gb(rssPeak)} />}
-                {comfyVersion && <Stat label="ComfyUI" value={comfyVersion} />}
-                {torchVersion && <Stat label="Torch" value={torchVersion} />}
-                {pythonVersion && <Stat label="Python" value={pythonVersion.split(' ')[0]} />}
-                {env?.cuda && <Stat label="CUDA" value={env.cuda} />}
-                {env?.driver_version && <Stat label="Driver" value={env.driver_version} />}
-                {backends && <Stat label="Backends" value={backends} />}
+            {/* Three lines: what the run measured, the software it ran on, and the code
+                paths ComfyUI chose at startup. */}
+            <div className="mt-3 divide-y divide-smoke-300/70 rounded-lg bg-smoke-200/40 px-4 dark:divide-charcoal-400/40 dark:bg-charcoal-700/40">
+                <StatRow>
+                    {exec != null && (
+                        <Stat
+                            label="Exec"
+                            value={
+                                <>
+                                    {exec.toFixed(1)}s
+                                    {execDeltaPct != null && (
+                                        <span className={execDeltaPct > 10 ? 'text-red-400' : muted}>
+                                            {' '}
+                                            ({execDeltaPct >= 0 ? '+' : ''}
+                                            {execDeltaPct.toFixed(1)}% vs prev)
+                                        </span>
+                                    )}
+                                </>
+                            }
+                        />
+                    )}
+                    {timings?.server_start_s != null && (
+                        <Stat label="Server start" value={`${timings.server_start_s.toFixed(1)}s`} />
+                    )}
+                    {/* A commit the worker already had checked out takes no time worth a column. */}
+                    {timings?.checkout_s != null && timings.checkout_s >= 0.05 && (
+                        <Stat label="Checkout" value={`${timings.checkout_s.toFixed(1)}s`} />
+                    )}
+                    {vramPeak != null && (
+                        <Stat
+                            label="Peak VRAM"
+                            value={
+                                <>
+                                    {gb(vramPeak)}
+                                    {runtime?.vramTotalMb != null && (
+                                        <span className={muted}> of {gb(runtime.vramTotalMb)}</span>
+                                    )}
+                                </>
+                            }
+                        />
+                    )}
+                    {rssPeak != null && <Stat label="Peak RSS" value={gb(rssPeak)} />}
+                </StatRow>
+                <StatRow>
+                    {comfyVersion && <Stat label="ComfyUI" value={comfyVersion} />}
+                    {torchVersion && <Stat label="Torch" value={torchVersion} />}
+                    {pythonVersion && <Stat label="Python" value={pythonVersion.split(' ')[0]} />}
+                    {env?.cuda && <Stat label="CUDA" value={env.cuda} />}
+                    {env?.driver_version && <Stat label="Driver" value={env.driver_version} />}
+                    {(image || imageSha) && (
+                        <Stat
+                            label="Worker image"
+                            title="The worker image, and the commit of the worker repository it was built from"
+                            value={
+                                <>
+                                    {image}
+                                    {image && imageSha && <span className={muted}> · </span>}
+                                    {imageSha && (
+                                        <a
+                                            href={`${WORKER_REPO}/commit/${imageSha}`}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="hover:text-sapphire-700 hover:underline dark:hover:text-electric"
+                                        >
+                                            {imageSha.slice(0, 7)}
+                                        </a>
+                                    )}
+                                </>
+                            }
+                        />
+                    )}
+                </StatRow>
+                <StatRow>
+                    {runtime && runtime.kernels.length > 0 && (
+                        <Stat
+                            label="Kernels"
+                            title={kernelsTitle(runtime.kernels)}
+                            value={<KernelChips kernels={runtime.kernels} />}
+                        />
+                    )}
+                    {runtime?.attention && <Stat label="Attention" value={runtime.attention} />}
+                    {runtime?.xformers && <Stat label="xformers" value={runtime.xformers} />}
+                    {memory && (
+                        <Stat
+                            label="Memory"
+                            title="The CUDA allocator torch uses, and whether comfy-aimdo started on the GPU"
+                            value={memory}
+                        />
+                    )}
+                    {/* Startup lines that name nothing this page knows are shown as they are,
+                        so a worker that logs something new is not left blank. */}
+                    {runtime && !hasRuntimeFacts(runtime) && (
+                        <Stat label="Startup log" value={runtime.lines.join(' · ')} />
+                    )}
+                </StatRow>
             </div>
 
             {driftNotes.length > 0 && (
