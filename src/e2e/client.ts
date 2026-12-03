@@ -50,7 +50,9 @@ export const useE2eRun = (id: string | undefined) =>
 
 /** Several runs at once (an area page reads its recent runs' tests); shares the cache with useE2eRun. */
 export const useE2eRuns = (ids: string[]) =>
-    useQueries({ queries: ids.map((id) => staticQueryFor<E2eRun>(E2E_BASE, 'e2e-run', () => runPath(id))) })
+    useQueries({
+        queries: ids.map((id) => staticQueryFor<E2eRun>(E2E_BASE, 'e2e-run', () => runPath(id))),
+    })
 
 /**
  * Why a published file cannot be read, or null when it can: a schema this page does not
@@ -83,6 +85,51 @@ export const runHref = (id: string) => `/e2e/run/${encodeURIComponent(id)}`
 /** Element id of a case's row on its area page, for #fragment links from a run. */
 export const caseAnchor = (id: string) => `case-${id}`
 
-/** The command that starts a run of one area from a terminal; billing stands in as the example without one. */
-export const runCommand = (area?: string) =>
-    `gh workflow run ${RUN_WORKFLOW_FILE} --repo ${SUITE_REPO_NAME} -f area=${shellQuote(isAreaId(area) ? area : 'billing')}`
+// ── Commands ──
+// Copyable GitHub CLI commands. The dashboard can't start a run itself (it holds no token),
+// so each "run" is a command to paste into a terminal. Every value is shape-checked and
+// goes through shellQuote.
+
+const GH_REPO = `--repo ${SUITE_REPO_NAME}`
+
+/** The suite refuses a longer grep (MAX_GREP_LENGTH in its scripts/ci/plan.ts). */
+const MAX_GREP = 300
+
+/**
+ * The command that starts a run: one area, or all of them without one; only the @smoke
+ * subset; or only the tests whose title or tags match `grep`.
+ */
+export function dispatchCommand({ area, smoke = false, grep }: { area?: string; smoke?: boolean; grep?: string } = {}) {
+    const args = [
+        `gh workflow run ${RUN_WORKFLOW_FILE} ${GH_REPO}`,
+        `-f area=${shellQuote(isAreaId(area) ? area : 'all')}`,
+    ]
+    if (smoke) args.push('-f selection=smoke')
+    if (grep) args.push(`-f grep=${shellQuote(grep)}`)
+    return args.join(' ')
+}
+
+/** The command that starts a run of one area; billing stands in as the example without one. */
+export const runCommand = (area?: string) => dispatchCommand({ area: isAreaId(area) ? area : 'billing' })
+
+/**
+ * A grep that matches exactly these case tags, and not a longer id that starts the same
+ * way (@BILL-TOPUP-001 is not @BILL-TOPUP-0011); null when there are none, or when it
+ * would be longer than the suite accepts.
+ */
+export function casesGrep(ids: string[]): string | null {
+    const unique = Array.from(new Set(ids.filter(isCaseId))).sort()
+    if (unique.length === 0) return null
+    const grep = unique.map((id) => `@${id}(?![\\w-])`).join('|')
+    return grep.length <= MAX_GREP ? grep : null
+}
+
+/** A run's id on GitHub: only for a run whose run_url is the suite's run page, never a local run. */
+export const githubRunId = (run: Pick<E2eRunSummary, 'run_id' | 'run_url'>): string | null =>
+    githubRunUrl(run) && /^\d+$/.test(run.run_id) ? run.run_id : null
+
+/** The log of a GitHub run's failed steps. */
+export const runLogCommand = (runId: string) => `gh run view ${shellQuote(runId)} ${GH_REPO} --log-failed`
+
+/** Re-runs a GitHub run's failed jobs, and the report job after them. */
+export const rerunFailedCommand = (runId: string) => `gh run rerun ${shellQuote(runId)} ${GH_REPO} --failed`

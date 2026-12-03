@@ -3,9 +3,10 @@ import React from 'react'
 import { FiCheck, FiMinus } from 'react-icons/fi'
 import { StatusPill } from '../StatusButton'
 import { Surface } from '../Surface'
+import { CopyButton } from './CopyButton'
 import { CoverageBar, E2eStatusPill, FilterPills, dim } from './E2eStatus'
 import { idChip } from './RunsTable'
-import { SUITE_REPO, caseAnchor, isAreaId, isE2eRunId, runHref } from '../../src/e2e/client'
+import { SUITE_REPO, caseAnchor, casesGrep, dispatchCommand, isAreaId, isE2eRunId, runHref } from '../../src/e2e/client'
 import { categoryLabel, isRequiredActive, plural } from '../../src/e2e/results'
 import type { CaseHistory, CaseResult } from '../../src/e2e/results'
 import type { E2eCoverageCase } from '../../src/e2e/types'
@@ -20,9 +21,21 @@ export const caseFilterOf = (show: unknown): CaseFilter =>
 
 const FILTERS: { id: CaseFilter; label: string; title: string }[] = [
     { id: 'all', label: 'All', title: 'Every case in the catalog' },
-    { id: 'failing', label: 'Failing', title: 'Failed in the latest loaded run that tested it' },
-    { id: 'not-automated', label: 'Not automated', title: 'No test carries its tag yet (retired cases left out)' },
-    { id: 'pending-ship', label: 'Pending ship', title: 'Not shipped yet, so not counted in coverage' },
+    {
+        id: 'failing',
+        label: 'Failing',
+        title: 'Failed in the latest loaded run that tested it',
+    },
+    {
+        id: 'not-automated',
+        label: 'Not automated',
+        title: 'No test carries its tag yet (retired cases left out)',
+    },
+    {
+        id: 'pending-ship',
+        label: 'Pending ship',
+        title: 'Not shipped yet, so not counted in coverage',
+    },
 ]
 
 const matches = (filter: CaseFilter, c: E2eCoverageCase, h: CaseHistory | undefined) => {
@@ -63,11 +76,13 @@ const RunAge: React.FC<{ result: CaseResult }> = ({ result }) => {
 }
 
 function CaseRow({
+    area,
     c,
     h,
     loading,
     runsRead,
 }: {
+    area: string
     c: E2eCoverageCase
     h: CaseHistory | undefined
     loading: boolean
@@ -77,6 +92,8 @@ function CaseRow({
     const last = h?.last ?? null
     const retired = c.status === 'retired'
     const category = last && last.status !== 'passed' ? categoryLabel(last.category) : null
+    // Only a case with a test can run on its own.
+    const grep = c.automated ? casesGrep([c.id]) : null
     return (
         <tr
             id={caseAnchor(c.id)}
@@ -85,7 +102,17 @@ function CaseRow({
             } ${retired ? 'opacity-60' : ''}`}
         >
             <td className={`${td} whitespace-nowrap`}>
-                <span className={idChip}>{c.id}</span>
+                <div className="flex items-center gap-1.5">
+                    <span className={idChip}>{c.id}</span>
+                    {grep && (
+                        <CopyButton
+                            text={dispatchCommand({ area, grep })}
+                            label={`Copy the command that runs ${c.id} alone`}
+                            showText={false}
+                            className="px-1.5 py-0.5"
+                        />
+                    )}
+                </div>
             </td>
             <td className={td}>
                 <div className="text-sm text-charcoal-800 dark:text-smoke-100">{c.title}</div>
@@ -157,6 +184,7 @@ function CaseRow({
 
 /** One user type's cases, in catalog order, with how many of its required cases are automated. */
 function UserTypeGroup({
+    area,
     userType,
     cases,
     all,
@@ -164,6 +192,7 @@ function UserTypeGroup({
     loading,
     runsRead,
 }: {
+    area: string
     userType: string
     /** The cases the filter shows. */
     cases: E2eCoverageCase[]
@@ -228,7 +257,14 @@ function UserTypeGroup({
                     </thead>
                     <tbody className="divide-y divide-smoke-200 dark:divide-charcoal-400/40">
                         {cases.map((c) => (
-                            <CaseRow key={c.id} c={c} h={histories.get(c.id)} loading={loading} runsRead={runsRead} />
+                            <CaseRow
+                                key={c.id}
+                                area={area}
+                                c={c}
+                                h={histories.get(c.id)}
+                                loading={loading}
+                                runsRead={runsRead}
+                            />
                         ))}
                     </tbody>
                 </table>
@@ -295,7 +331,10 @@ export const CasesSection: React.FC<{
             <div className="mb-4">
                 <FilterPills
                     label="Show cases"
-                    options={FILTERS.map((f) => ({ ...f, count: counts[f.id] }))}
+                    options={FILTERS.map((f) => ({
+                        ...f,
+                        count: counts[f.id],
+                    }))}
                     value={filter}
                     onChange={onFilter}
                 />
@@ -306,6 +345,7 @@ export const CasesSection: React.FC<{
                 groups.map((g) => (
                     <UserTypeGroup
                         key={g.userType}
+                        area={area}
                         userType={g.userType}
                         cases={g.cases}
                         all={cases.filter((c) => c.user_type === g.userType)}

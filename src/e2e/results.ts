@@ -60,7 +60,13 @@ export const indexRuns = (index: E2eIndex | null | undefined): E2eRunSummary[] =
 // ── Statuses ──
 
 /** Worst first: when several tests carry one case, the case reads as the worst of them. */
-const STATUS_RANK: Record<E2eTestStatus, number> = { failed: 5, blocked: 4, flaky: 3, passed: 2, skipped: 1 }
+const STATUS_RANK: Record<E2eTestStatus, number> = {
+    failed: 5,
+    blocked: 4,
+    flaky: 3,
+    passed: 2,
+    skipped: 1,
+}
 
 export const worstStatus = (a: E2eTestStatus | null, b: E2eTestStatus): E2eTestStatus =>
     a == null || (STATUS_RANK[b] ?? 0) > (STATUS_RANK[a] ?? 0) ? b : a
@@ -191,6 +197,34 @@ export const isRequiredActive = (c: E2eCoverageCase) => c.priority === 'required
 
 /** Percentage with one decimal, as coverage.json writes it, from a pair of counts; null for 0 of 0. */
 export const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : null)
+
+/**
+ * The pass rate: tests that passed (flaky ones included) out of those that passed or
+ * failed. Blocked and skipped tests prove nothing either way, so they don't count; null
+ * when no test passed or failed.
+ */
+export function passRate(c: Partial<E2eCounts> | null | undefined): number | null {
+    const ok = Math.max(0, c?.passed ?? 0) + Math.max(0, c?.flaky ?? 0)
+    return pct(ok, ok + Math.max(0, c?.failed ?? 0))
+}
+
+/** Every count of these runs added up: the whole suite's, or one area's when `area` is given. */
+export function sumCounts(runs: E2eRunSummary[], area?: string): E2eCounts {
+    const sum: E2eCounts = {
+        total: 0,
+        passed: 0,
+        failed: 0,
+        flaky: 0,
+        skipped: 0,
+        blocked: 0,
+    }
+    for (const run of runs) {
+        const c = area ? runArea(run, area) : run.totals
+        if (!c) continue
+        for (const k of Object.keys(sum) as (keyof E2eCounts)[]) sum[k] += Math.max(0, Number(c[k]) || 0)
+    }
+    return sum
+}
 
 export const formatPct = (value: number | null | undefined) =>
     value == null || !Number.isFinite(value) ? '—' : `${Number.isInteger(value) ? value : value.toFixed(1)}%`

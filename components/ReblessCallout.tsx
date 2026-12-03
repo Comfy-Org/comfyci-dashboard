@@ -4,22 +4,28 @@ import { isCommitSha, isLaneId, isWorkflowId, shellQuote } from '../src/regressi
 
 const WORKER_REPO = 'Comfy-Org/comfyci-runpod-worker'
 
-/**
- * A shell command in a code block, with a button that copies it. A long command scrolls
- * sideways, or with `wrap` breaks between its words to fit a narrow card.
- */
-export function CopyableCommand({ command, wrap = false }: { command: string; wrap?: boolean }) {
+/** Copies `text` to the clipboard; `copied` is true for a moment after. */
+export function useCopy(text: string): [copied: boolean, copy: () => void] {
     const [copied, setCopied] = React.useState(false)
     const copy = () => {
         if (typeof navigator === 'undefined' || !navigator.clipboard) return
         navigator.clipboard
-            .writeText(command)
+            .writeText(text)
             .then(() => {
                 setCopied(true)
                 window.setTimeout(() => setCopied(false), 1500)
             })
             .catch(() => undefined)
     }
+    return [copied, copy]
+}
+
+/**
+ * A shell command in a code block, with a button that copies it. A long command scrolls
+ * sideways, or with `wrap` breaks between its words to fit a narrow card.
+ */
+export function CopyableCommand({ command, wrap = false }: { command: string; wrap?: boolean }) {
+    const [copied, copy] = useCopy(command)
     return (
         <div className="relative">
             <pre

@@ -3,9 +3,9 @@ import React from 'react'
 import { FiExternalLink } from 'react-icons/fi'
 import { Pager } from '../Pager'
 import { Surface } from '../Surface'
-import { CountsBar, CountsText, RunStatusPill, dim } from './E2eStatus'
+import { CountsBar, CountsText, E2eStatusPill, RunStatusPill, dim } from './E2eStatus'
 import { githubRunUrl, isE2eRunId, runHref } from '../../src/e2e/client'
-import { isoSeconds, runSeconds, selectionLabel, triggerLabel } from '../../src/e2e/results'
+import { countsStatus, isoSeconds, runArea, runSeconds, selectionLabel, triggerLabel } from '../../src/e2e/results'
 import type { E2eRunSummary } from '../../src/e2e/types'
 import { formatDuration } from '../../utils/format'
 import { dateUtc, formatRelative } from '../../utils/time'
@@ -37,10 +37,10 @@ export const ReleaseChip: React.FC<{ run: Pick<E2eRunSummary, 'release'> }> = ({
     ) : null
 
 /** The run on GitHub, as a small external link; nothing when its URL is not the suite's run page. */
-export const GithubRunLink: React.FC<{ run: Pick<E2eRunSummary, 'run_url'>; text?: string }> = ({
-    run,
-    text = 'GitHub',
-}) => {
+export const GithubRunLink: React.FC<{
+    run: Pick<E2eRunSummary, 'run_url'>
+    text?: string
+}> = ({ run, text = 'GitHub' }) => {
     const href = githubRunUrl(run)
     if (!href) return null
     return (
@@ -68,8 +68,11 @@ export const StartedCell: React.FC<{ iso: string }> = ({ iso }) => {
     )
 }
 
-/** Every run in index.json, newest first, paged. */
-export const RunsTable: React.FC<{ runs: E2eRunSummary[] }> = ({ runs }) => {
+/**
+ * Runs, newest first, paged. With `area`, the Status and Tests columns are that area's
+ * own result in each run rather than the whole run's.
+ */
+export const RunsTable: React.FC<{ runs: E2eRunSummary[]; area?: string }> = ({ runs, area }) => {
     const [page, setPage] = React.useState(1)
     const totalPages = Math.max(1, Math.ceil(runs.length / PAGE_SIZE))
     const pageRuns = runs.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
@@ -98,11 +101,14 @@ export const RunsTable: React.FC<{ runs: E2eRunSummary[] }> = ({ runs }) => {
                         <tbody className="divide-y divide-smoke-200 dark:divide-charcoal-400/40">
                             {pageRuns.map((run, i) => {
                                 const secs = runSeconds(run)
+                                const counts = area ? runArea(run, area) : run.totals
+                                const areaStatus = area ? countsStatus(counts) : null
+                                const failed = area ? areaStatus === 'failed' : run.status === 'failed'
                                 return (
                                     <tr
                                         key={`${run.run_id}-${run.run_attempt}-${i}`}
                                         className={`transition-colors hover:bg-smoke-200/60 dark:hover:bg-charcoal-700/40 ${
-                                            run.status === 'failed' ? 'bg-red-500/[0.06] dark:bg-red-500/[0.08]' : ''
+                                            failed ? 'bg-red-500/[0.06] dark:bg-red-500/[0.08]' : ''
                                         }`}
                                     >
                                         <td className={td}>
@@ -132,11 +138,19 @@ export const RunsTable: React.FC<{ runs: E2eRunSummary[] }> = ({ runs }) => {
                                             <span className="font-mono text-xs">{run.target_env}</span>
                                         </td>
                                         <td className={td}>
-                                            <RunStatusPill status={run.status} />
+                                            {area ? (
+                                                areaStatus ? (
+                                                    <E2eStatusPill status={areaStatus} />
+                                                ) : (
+                                                    <span className={dim}>—</span>
+                                                )
+                                            ) : (
+                                                <RunStatusPill status={run.status} />
+                                            )}
                                         </td>
                                         <td className={`${td} min-w-[12rem]`}>
-                                            <CountsBar counts={run.totals} className="mt-1 max-w-[14rem]" />
-                                            <CountsText counts={run.totals} className="mt-1.5" />
+                                            <CountsBar counts={counts} className="mt-1 max-w-[14rem]" />
+                                            <CountsText counts={counts} className="mt-1.5" />
                                         </td>
                                         <td className={`${td} whitespace-nowrap tabular-nums`}>
                                             {secs != null ? formatDuration(secs) : '—'}
@@ -158,7 +172,10 @@ export const RunsTable: React.FC<{ runs: E2eRunSummary[] }> = ({ runs }) => {
 }
 
 /** Runs with trigger=release: what was signed off, its verdict and when. */
-export const ReleaseSignoffs: React.FC<{ runs: E2eRunSummary[]; limit?: number }> = ({ runs, limit = 6 }) => {
+export const ReleaseSignoffs: React.FC<{
+    runs: E2eRunSummary[]
+    limit?: number
+}> = ({ runs, limit = 6 }) => {
     const releases = runs.filter((r) => r.trigger === 'release')
     const shown = releases.slice(0, limit)
     if (releases.length === 0) {

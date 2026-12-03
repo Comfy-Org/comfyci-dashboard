@@ -4,6 +4,7 @@ import { useRouter } from 'next/router'
 import React from 'react'
 import { FiExternalLink } from 'react-icons/fi'
 import { FetchError } from '../../../components/FetchError'
+import { CopyableCommand } from '../../../components/ReblessCallout'
 import { StatCard } from '../../../components/StatsDashboard'
 import { Surface } from '../../../components/Surface'
 import {
@@ -21,7 +22,12 @@ import { SectionHead } from '../../../components/frontend/SectionState'
 import {
     areaHref,
     caseAnchor,
+    casesGrep,
+    dispatchCommand,
+    githubRunId,
     githubRunUrl,
+    rerunFailedCommand,
+    runLogCommand,
     isAreaId,
     isCaseId,
     isE2eRunId,
@@ -83,7 +89,10 @@ const Fact: React.FC<{ label: string; children: React.ReactNode }> = ({ label, c
     </div>
 )
 
-const Sha: React.FC<{ sha: string | null | undefined; href?: string | null }> = ({ sha, href }) => {
+const Sha: React.FC<{
+    sha: string | null | undefined
+    href?: string | null
+}> = ({ sha, href }) => {
     if (!sha) return <span className={dim}>unknown</span>
     return href ? (
         <a href={href} target="_blank" rel="noopener noreferrer" className="font-mono hover:underline" title={sha}>
@@ -289,7 +298,10 @@ function RunBody({ run, coverageTitle }: { run: E2eRun; coverageTitle: (area: st
         const query = { ...router.query }
         delete query.show
         if (show !== 'all') query.show = show
-        router.replace({ pathname: router.pathname, query }, undefined, { shallow: true, scroll: false })
+        router.replace({ pathname: router.pathname, query }, undefined, {
+            shallow: true,
+            scroll: false,
+        })
     }
 
     const tests = run.tests ?? []
@@ -298,6 +310,34 @@ function RunBody({ run, coverageTitle }: { run: E2eRun; coverageTitle: (area: st
     const started = isoSeconds(run.started_at)
     const finished = isoSeconds(run.finished_at)
     const areas = areaIds(null, [run])
+
+    // Commands for following up from a terminal. The log and the re-run need the run on
+    // GitHub (a local run has none); re-running the failing cases needs only their ids.
+    const ghId = githubRunId(run)
+    const failing = tests.filter((t) => t.status === 'failed')
+    const failingIds = Array.from(new Set(failing.flatMap((t) => t.case_ids)))
+    const failingAreas = Array.from(new Set(failing.map((t) => t.area)))
+    const retryGrep = casesGrep(failingIds)
+    const commands: { label: string; command: string }[] = []
+    if (ghId && run.status !== 'passed') {
+        commands.push({
+            label: 'Read the log of its failed steps',
+            command: runLogCommand(ghId),
+        })
+        commands.push({
+            label: 'Re-run its failed jobs',
+            command: rerunFailedCommand(ghId),
+        })
+    }
+    if (retryGrep) {
+        commands.push({
+            label: `Run the ${plural(failingIds.length, 'failing case')} again, alone`,
+            command: dispatchCommand({
+                area: failingAreas.length === 1 ? failingAreas[0] : undefined,
+                grep: retryGrep,
+            }),
+        })
+    }
     const shown = filter === 'all' ? tests : tests.filter((t) => t.status === filter)
     const byArea = areas
         .map((area) => ({ area, tests: shown.filter((t) => t.area === area) }))
@@ -395,6 +435,21 @@ function RunBody({ run, coverageTitle }: { run: E2eRun; coverageTitle: (area: st
                         })}
                     </ul>
                 </div>
+                {commands.length > 0 && (
+                    <div className="mt-5 border-t border-smoke-200 dark:border-charcoal-400/40 pt-4">
+                        <div className={`mb-2 text-[11px] font-semibold uppercase tracking-wider ${dim}`}>
+                            From a terminal · GitHub CLI
+                        </div>
+                        <div className="grid grid-cols-1 gap-x-6 gap-y-3 lg:grid-cols-2">
+                            {commands.map((c) => (
+                                <div key={c.label} className="min-w-0">
+                                    <p className={`mb-1 text-[11px] ${dim}`}>{c.label}</p>
+                                    <CopyableCommand command={c.command} wrap />
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                )}
             </Surface>
 
             <section className="mb-6">

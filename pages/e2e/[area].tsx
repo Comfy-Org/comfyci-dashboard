@@ -5,7 +5,8 @@ import React from 'react'
 import { FetchError } from '../../components/FetchError'
 import { StatCard } from '../../components/StatsDashboard'
 import { Surface } from '../../components/Surface'
-import { AreaHistoryChart } from '../../components/e2e/AreaHistoryChart'
+import { PassRateKey, RunHistoryChart } from '../../components/e2e/RunHistoryChart'
+import { RunsTable } from '../../components/e2e/RunsTable'
 import { CasesSection, caseFilterOf } from '../../components/e2e/CasesSection'
 import type { CaseFilter } from '../../components/e2e/CasesSection'
 import { E2eEmpty } from '../../components/e2e/E2eEmpty'
@@ -68,7 +69,10 @@ export default function E2eAreaPage() {
         const query = { ...router.query }
         delete query.show
         if (show !== 'all') query.show = show
-        router.replace({ pathname: router.pathname, query }, undefined, { shallow: true, scroll: false })
+        router.replace({ pathname: router.pathname, query }, undefined, {
+            shallow: true,
+            scroll: false,
+        })
     }
 
     const indexQuery = useE2eIndex()
@@ -118,7 +122,10 @@ export default function E2eAreaPage() {
             <Breadcrumb
                 items={[
                     { label: 'E2E', href: '/e2e' },
-                    { label: cov?.title || (valid ? area : 'area'), mono: !cov?.title },
+                    {
+                        label: cov?.title || (valid ? area : 'area'),
+                        mono: !cov?.title,
+                    },
                 ]}
             />
             <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
@@ -328,9 +335,12 @@ export default function E2eAreaPage() {
                     {areaRuns.length ? (
                         <>
                             <div className="mt-3">
-                                <AreaHistoryChart runs={areaRuns.slice(0, CHART_RUNS)} area={area as string} />
+                                <RunHistoryChart runs={areaRuns.slice(0, CHART_RUNS)} area={area as string} />
                             </div>
-                            <StatusLegend className="mt-2" kinds={['passed', 'failed', 'flaky', 'blocked']} />
+                            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+                                <StatusLegend kinds={['passed', 'failed', 'flaky', 'blocked']} />
+                                <PassRateKey />
+                            </div>
                         </>
                     ) : (
                         <div
@@ -377,6 +387,20 @@ export default function E2eAreaPage() {
                         coverage.json is not published or does not list this area, so its cases are not known.
                     </Surface>
                 )}
+            </section>
+
+            <section className="mb-6">
+                <div className="mb-3">
+                    <SectionHead
+                        title="Runs"
+                        caption={
+                            areaRuns.length
+                                ? `${plural(areaRuns.length, 'run')} that tested this area · newest first · this area’s result in each`
+                                : undefined
+                        }
+                    />
+                </div>
+                <RunsTable runs={areaRuns} area={area as string} />
             </section>
         </div>
     )
