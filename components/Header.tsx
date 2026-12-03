@@ -8,6 +8,7 @@ const NAV = [
     { href: "/", label: "All Results" },
     { href: "/waterfall", label: "Waterfall" },
     { href: "/frontend", label: "Frontend" },
+    { href: "/e2e", label: "E2E" },
 ]
 
 // All Results also owns the commit pages under /regression; the legacy pages and the
@@ -18,7 +19,7 @@ const isActivePath = (href: string, pathname: string) =>
 const ComfyMark = () => (
     <span className="flex items-center gap-3">
         {/* Yellow logo for dark mode, ink logo for light mode; on a phone just the mark,
-            so all three tabs fit beside it. */}
+            so all four tabs fit beside it. */}
         <Image
             src="/brand/logo-mark-yellow.svg"
             alt="Comfy"

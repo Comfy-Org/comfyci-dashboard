@@ -30,6 +30,18 @@ const STATUS_STYLES: Record<string, { label: string; classes: string; dot: strin
         classes: 'bg-amber-400/15 text-amber-600 dark:text-amber-300 ring-1 ring-inset ring-amber-400/40 hover:bg-amber-400/25',
         dot: 'bg-amber-400',
     },
+    // Plum (no pulse): passed, but only on a retry, e.g. a flaky E2E test.
+    plum: {
+        label: 'Flaky',
+        classes: 'bg-plum-400/15 text-plum-600 dark:text-plum-300 ring-1 ring-inset ring-plum-400/40 hover:bg-plum-400/25',
+        dot: 'bg-plum-400',
+    },
+    // Grey that reads on both themes: an outcome that is neither good nor bad, e.g. a skipped test.
+    neutral: {
+        label: 'Skipped',
+        classes: 'bg-smoke-300/70 text-ash-500 ring-1 ring-inset ring-smoke-500/60 hover:bg-smoke-300 dark:bg-charcoal-300/40 dark:text-smoke-700 dark:ring-charcoal-300/50 dark:hover:bg-charcoal-300/60',
+        dot: 'bg-ash-500 dark:bg-smoke-700',
+    },
     // Outlined, de-emphasised failure: still red-ringed, but nothing changed here.
     muted: {
         label: 'Unchanged',

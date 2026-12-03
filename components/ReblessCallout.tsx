@@ -4,7 +4,11 @@ import { isCommitSha, isLaneId, isWorkflowId, shellQuote } from '../src/regressi
 
 const WORKER_REPO = 'Comfy-Org/comfyci-runpod-worker'
 
-function CopyableCommand({ command }: { command: string }) {
+/**
+ * A shell command in a code block, with a button that copies it. A long command scrolls
+ * sideways, or with `wrap` breaks between its words to fit a narrow card.
+ */
+export function CopyableCommand({ command, wrap = false }: { command: string; wrap?: boolean }) {
     const [copied, setCopied] = React.useState(false)
     const copy = () => {
         if (typeof navigator === 'undefined' || !navigator.clipboard) return
@@ -18,7 +22,11 @@ function CopyableCommand({ command }: { command: string }) {
     }
     return (
         <div className="relative">
-            <pre className="overflow-x-auto scrollbar-thin rounded-lg bg-smoke-200/60 dark:bg-charcoal-800 px-3 py-2 pr-20 font-mono text-[11px] leading-relaxed text-charcoal-800 dark:text-smoke-200">
+            <pre
+                className={`${
+                    wrap ? 'whitespace-pre-wrap break-words' : 'overflow-x-auto scrollbar-thin'
+                } rounded-lg bg-smoke-200/60 dark:bg-charcoal-800 px-3 py-2 pr-20 font-mono text-[11px] leading-relaxed text-charcoal-800 dark:text-smoke-200`}
+            >
                 {command}
             </pre>
             <button
