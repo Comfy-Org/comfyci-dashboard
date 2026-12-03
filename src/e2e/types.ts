@@ -74,10 +74,10 @@ export interface E2eRelease {
 export interface E2eTest {
     /** Area folder, e.g. "billing". */
     area: string
-    /** User-type folder, e.g. "personal-topup". */
-    user_type: string
-    /** Spec file stem, e.g. "topup-saved-card". */
-    use_case: string
+    /** User-type folder, e.g. "personal-topup"; null for a spec outside a user-type folder. */
+    user_type: string | null
+    /** Spec file stem, e.g. "topup-saved-card"; null for a spec outside a user-type folder. */
+    use_case: string | null
     /** Path in the suite repo, e.g. "areas/billing/personal-topup/topup-saved-card.spec.ts". */
     file: string
     /** The test's title (emails are redacted by summarize). */
@@ -100,8 +100,8 @@ export interface E2eRunSummary {
     /** GITHUB_RUN_ID: the file name under runs/. */
     run_id: string
     run_attempt: number
-    /** https://github.com/Comfy-Org/regression-test-suite/actions/runs/<id> */
-    run_url: string
+    /** https://github.com/Comfy-Org/regression-test-suite/actions/runs/<id>; null for a local run. */
+    run_url: string | null
     trigger: E2eTrigger
     selection: E2eSelection
     /** Set on release runs only. */

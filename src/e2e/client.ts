@@ -65,13 +65,12 @@ export function schemaProblem(file: string, data: { schema?: unknown } | null | 
 
 const RUN_URL = /^https:\/\/github\.com\/Comfy-Org\/regression-test-suite\/actions\/runs\/\d+(?:\/attempts\/\d+)?$/
 
-/** The run's page on GitHub: its published run_url when that is the suite's run page, else built from a numeric id. */
-export function githubRunUrl(run: Pick<E2eRunSummary, 'run_id' | 'run_url'>): string | null {
-    if (typeof run.run_url === 'string' && RUN_URL.test(run.run_url)) return run.run_url
-    return typeof run.run_id === 'string' && /^\d{1,20}$/.test(run.run_id)
-        ? `${SUITE_REPO}/actions/runs/${run.run_id}`
-        : null
-}
+/**
+ * The run's page on GitHub: its published run_url, only when that is the suite's run
+ * page. A local run publishes none (null), and then nothing links to GitHub.
+ */
+export const githubRunUrl = (run: Pick<E2eRunSummary, 'run_url'>): string | null =>
+    typeof run.run_url === 'string' && RUN_URL.test(run.run_url) ? run.run_url : null
 
 export const suiteCommitUrl = (sha: unknown): string | null => (isCommitSha(sha) ? `${SUITE_REPO}/commit/${sha}` : null)
 

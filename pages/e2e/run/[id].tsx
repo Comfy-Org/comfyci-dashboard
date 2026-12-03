@@ -122,9 +122,16 @@ function TestRow({ t }: { t: E2eTest }) {
                 <div className="text-sm text-charcoal-800 dark:text-smoke-100">{t.title}</div>
                 <div className={`mt-0.5 break-all font-mono text-[11px] ${dim}`}>{t.file}</div>
             </td>
-            <td className={`${td} whitespace-nowrap`}>
-                <div className="font-mono text-xs text-charcoal-800 dark:text-smoke-200">{t.user_type}</div>
-                <div className={`font-mono text-[11px] ${dim}`}>{t.use_case}</div>
+            <td className={`${td} truncate`}>
+                {t.use_case ? (
+                    <span className="font-mono text-xs text-charcoal-800 dark:text-smoke-200" title={t.use_case}>
+                        {t.use_case}
+                    </span>
+                ) : (
+                    <span className={`text-xs ${dim}`} title="The spec is outside a user-type folder">
+                        —
+                    </span>
+                )}
             </td>
             <td className={td}>
                 <div className="flex flex-wrap gap-1">
@@ -155,12 +162,43 @@ function TestRow({ t }: { t: E2eTest }) {
     )
 }
 
-/** One area's tests of the run, the worst first. */
-function AreaTests({ area, title, tests }: { area: string; title: string; tests: E2eTest[] }) {
-    const sorted = [...tests].sort(
+/** Group name of the tests whose spec is outside a user-type folder (user_type null). */
+const OTHER = 'Other'
+
+const byWorst = (a: E2eTest, b: E2eTest) =>
+    severity(a.status) - severity(b.status) || a.file.localeCompare(b.file) || a.title.localeCompare(b.title)
+
+interface UserTypeTests {
+    /** The user type, or null for the "Other" group. */
+    userType: string | null
+    tests: E2eTest[]
+    worst: E2eTestStatus
+}
+
+/**
+ * An area's tests by user type, the worst first in each. Groups with the worst result
+ * come first; at the same result, named user types come before "Other", then by name.
+ */
+function userTypeGroups(tests: E2eTest[]): UserTypeTests[] {
+    const groups = new Map<string | null, E2eTest[]>()
+    for (const t of tests) {
+        const key = t.user_type || null
+        groups.set(key, [...(groups.get(key) ?? []), t])
+    }
+    return Array.from(groups, ([userType, list]) => {
+        const sorted = [...list].sort(byWorst)
+        return { userType, tests: sorted, worst: sorted[0].status }
+    }).sort(
         (a, b) =>
-            severity(a.status) - severity(b.status) || a.file.localeCompare(b.file) || a.title.localeCompare(b.title)
+            severity(a.worst) - severity(b.worst) ||
+            Number(a.userType == null) - Number(b.userType == null) ||
+            (a.userType ?? '').localeCompare(b.userType ?? '')
     )
+}
+
+/** One area's tests of the run, grouped by user type, the worst first. */
+function AreaTests({ area, title, tests }: { area: string; title: string; tests: E2eTest[] }) {
+    const groups = userTypeGroups(tests)
     const status = tests.reduce<E2eTestStatus | null>((s, t) => worstStatus(s, t.status), null)
     return (
         <Surface className="mb-4 overflow-hidden">
@@ -198,18 +236,46 @@ function AreaTests({ area, title, tests }: { area: string; title: string; tests:
                         >
                             <th className={th}>Result</th>
                             <th className={th}>Test</th>
-                            <th className={th}>User type · use case</th>
+                            <th className={th}>Use case</th>
                             <th className={th}>Cases</th>
                             <th className={th}>Tags</th>
                             <th className={`${th} text-right`}>Duration</th>
                             <th className={`${th} text-right`}>Retries</th>
                         </tr>
                     </thead>
-                    <tbody className="divide-y divide-smoke-200 dark:divide-charcoal-400/40">
-                        {sorted.map((t, i) => (
-                            <TestRow key={`${t.file}-${t.title}-${i}`} t={t} />
-                        ))}
-                    </tbody>
+                    {groups.map((g) => (
+                        <tbody
+                            // A user-type folder is never named '', so it cannot clash with "Other".
+                            key={g.userType ?? ''}
+                            className="divide-y divide-smoke-200 dark:divide-charcoal-400/40 border-b border-smoke-200 dark:border-charcoal-400/40 last:border-b-0"
+                        >
+                            <tr className="bg-smoke-200/50 dark:bg-charcoal-700/40">
+                                <th
+                                    colSpan={7}
+                                    scope="rowgroup"
+                                    className="px-4 py-1.5 text-left text-[11px] font-semibold normal-case tracking-normal"
+                                    title={g.userType == null ? 'Specs outside a user-type folder' : undefined}
+                                >
+                                    <span
+                                        className={
+                                            g.userType == null
+                                                ? 'text-charcoal-800 dark:text-smoke-200'
+                                                : 'font-mono text-charcoal-800 dark:text-smoke-200'
+                                        }
+                                    >
+                                        {g.userType ?? OTHER}
+                                    </span>
+                                    <span className={`ml-2 font-normal ${dim}`}>
+                                        {plural(g.tests.length, 'test')}
+                                        {g.userType == null && ' · outside a user-type folder'}
+                                    </span>
+                                </th>
+                            </tr>
+                            {g.tests.map((t, i) => (
+                                <TestRow key={`${t.file}-${t.title}-${i}`} t={t} />
+                            ))}
+                        </tbody>
+                    ))}
                 </table>
             </div>
         </Surface>
@@ -335,7 +401,7 @@ function RunBody({ run, coverageTitle }: { run: E2eRun; coverageTitle: (area: st
                 <div className="mb-3">
                     <SectionHead
                         title="Tests"
-                        caption={`${plural(tests.length, 'test')} · the worst first in each area`}
+                        caption={`${plural(tests.length, 'test')} · by area and user type, the worst first`}
                     />
                 </div>
                 <div className="mb-4">

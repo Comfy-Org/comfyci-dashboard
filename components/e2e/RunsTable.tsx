@@ -37,7 +37,7 @@ export const ReleaseChip: React.FC<{ run: Pick<E2eRunSummary, 'release'> }> = ({
     ) : null
 
 /** The run on GitHub, as a small external link; nothing when its URL is not the suite's run page. */
-export const GithubRunLink: React.FC<{ run: Pick<E2eRunSummary, 'run_id' | 'run_url'>; text?: string }> = ({
+export const GithubRunLink: React.FC<{ run: Pick<E2eRunSummary, 'run_url'>; text?: string }> = ({
     run,
     text = 'GitHub',
 }) => {
